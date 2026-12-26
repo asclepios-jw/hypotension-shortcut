@@ -3,10 +3,10 @@ const $ = q => document.querySelector(q), NS = 'http://www.w3.org/2000/svg';
 const MODELS = { a: '지금 혈압만', b: '지금 혈압 + 추세', c: '파형 신경망' };
 const KINDS = { gradual: '천천히 떨어진 수술', sudden: '갑자기 떨어진 수술', hover: '낮은 채로 버틴 수술' };
 const SETS = {
-  A: ['쉬운 문제 + 이미 저혈압', '오지 않은 쪽은 혈압이 내내 75를 넘은 순간만 넣고, 온 쪽에는 이미 저혈압인 순간까지 넣습니다. 65 아래와 75 위를 가르기만 하면 되는 가장 쉬운 시험입니다.'],
-  B: ['쉬운 문제만', '이미 저혈압인 순간은 뺐습니다. 오지 않은 쪽은 여전히 75를 넘은 순간뿐이라, 65~75의 헷갈리는 순간이 빠져 있습니다.'],
-  C: ['모든 순간 + 이미 저혈압', '65~75에서 버틴 순간을 되돌려 넣었습니다. 다만 이미 저혈압인 순간이 들어 있어, 지금을 읽는 것도 예측으로 칩니다.'],
-  D: ['모든 순간', '아직 저혈압이 아닌 모든 순간입니다. 수술실에서 실제로 마주할 시험에 가장 가깝습니다.'],
+  A: ['쉬운 문제 + 이미 저혈압', '오지 않은 쪽은 혈압이 내내 75를 넘은 순간만 넣고, 온 쪽에는 이미 65 아래인 순간까지 넣습니다. 65 아래와 75 위를 가르기만 하면 되는 가장 쉬운 시험입니다.'],
+  B: ['쉬운 문제만', '최근 1분에 이미 65 아래로 내려간 순간은 뺐습니다. 오지 않은 쪽은 여전히 75를 넘은 순간뿐이라, 65~75의 헷갈리는 순간이 빠져 있습니다.'],
+  C: ['모든 순간 + 이미 저혈압', '65~75에서 버틴 순간을 되돌려 넣었습니다. 다만 이미 65 아래인 순간이 들어 있어, 지금을 읽는 것도 예측으로 칩니다.'],
+  D: ['모든 순간', '최근 1분 동안 65 아래로 내려간 적이 없는 모든 순간입니다. 수술실에서 실제로 마주할 시험에 가장 가깝습니다.'],
   E: ['지금 혈압이 같은 순간끼리', '지금 혈압이 1 mmHg 칸까지 같은 순간끼리만 견줍니다. 지금 혈압을 커닝할 수 없으니 남은 점수가 앞날을 읽은 몫입니다.']
 };
 const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
@@ -57,6 +57,9 @@ $('#play').onclick = () => { if (timer) stop(); else { if (T >= L - 1) T = 0; ti
 const seek = e => { const r = $('#bp').getBoundingClientRect(); stop(); T = Math.max(0, Math.min(L - 1, Math.round((e.clientX - r.left - 34) / (r.width - 44) * L) - 1)); drawReplay(); };
 $('#bp').onpointerdown = e => { $('#bp').setPointerCapture(e.pointerId); seek(e); }; $('#bp').onpointermove = e => { if (e.buttons) seek(e); };
 
+/* 글 속의 숫자는 결과에서 채운다: 채점.모델(또는 차이).지표 */
+document.querySelectorAll('[data-n]').forEach(e => { const [s, m, k, i] = e.dataset.n.split('.'), R = DATA.h[5].sets[s]; e.textContent = (R.models[m] || R.diff[m])[k][i || 0].toFixed(+e.dataset.d || 2); });
+
 /* 시험 */
 let S = 'A', H = '5';
 function drawExam() {
@@ -66,7 +69,7 @@ function drawExam() {
   const px = v => Math.max(0, Math.min(100, (v - .45) / .55 * 100));
   document.querySelectorAll('#score .row').forEach(r => { const [v, a, b] = R.models[r.dataset.m][key]; r.querySelector('.track i').style.left = px(v) + '%'; const u = r.querySelector('u'); u.style.left = px(a) + '%'; u.style.width = px(b) - px(a) + '%'; r.querySelector('b').textContent = f2(v); });
   drawHist(D.hist, S);
-  $('#tab').innerHTML = `<thead><tr><th>모델</th><th>AUROC (95% 구간)</th><th>AUPRC</th><th>저혈압의 80%를 잡을 때<br>1시간당 헛경보</th><th>그때 경보가<br>맞은 비율</th></tr></thead><tbody>` + 'abc'.split('').map(m => { const x = R.models[m], q = x[key]; return `<tr><th scope="row">${MODELS[m]}</th><td>${f2(q[0])} (${f2(q[1])}~${f2(q[2])})</td>` + (S === 'E' ? '<td>–</td><td>–</td><td>–</td>' : `<td>${f2(x.auprc[0])}</td><td>${x.fa[0].toFixed(1)}회</td><td>${Math.round(x.ppv * 100)}%</td>`) + '</tr>'; }).join('') + `</tbody>`;
+  $('#tab').innerHTML = `<thead><tr><th>모델</th><th>AUROC (95% 구간)</th><th>AUPRC</th><th>온 순간의 80%를 맞힐 때<br>1시간당 헛경보</th><th>그때 경보가<br>맞은 비율</th></tr></thead><tbody>` + 'abc'.split('').map(m => { const x = R.models[m], q = x[key]; return `<tr><th scope="row">${MODELS[m]}</th><td>${f2(q[0])} (${f2(q[1])}~${f2(q[2])})</td>` + (S === 'E' ? '<td>–</td><td>–</td><td>–</td>' : `<td>${f2(x.auprc[0])}</td><td>${x.fa[0].toFixed(1)}회</td><td>${Math.round(x.ppv * 100)}%</td>`) + '</tr>'; }).join('') + `</tbody>`;
   $('#base').textContent = `채점한 순간 ${R.n.toLocaleString()}개 가운데 저혈압이 온 순간은 ${(R.pos * 100).toFixed(1)}%입니다. 찍었을 때의 AUPRC도 이 비율과 같습니다.`;
 }
 function drawHist(h, set) {
@@ -83,6 +86,17 @@ function drawHist(h, set) {
   s.onpointermove = e => { const i = Math.floor((e.clientX - s.getBoundingClientRect().left - 4) / (w - 8) * n), t = $('#tip'); if (i < 0 || i >= n) return t.hidden = true; const sum = (a, on) => a.reduce((q, v, j) => q + (on[j] ? v : 0), 0); t.innerHTML = `지금 혈압 ${e0 + i * st}~${e0 + i * st + st}<br>온 순간 ${sum(up[i], [1, now]).toLocaleString()}개<br>오지 않은 순간 ${sum(dn[i], [1, gray, now]).toLocaleString()}개`; t.hidden = false; t.style.left = Math.min(innerWidth - 220, e.clientX + 14) + 'px'; t.style.top = e.clientY + 14 + 'px'; };
   s.onpointerleave = () => $('#tip').hidden = true;
 }
+/* 신경망이 본 것 */
+const VAR = { c: ['다 봄', '30초 파형 + 10분 추세'], t: ['추세만', '파형을 가림'], w: ['파형만', '추세를 가림'], s: ['모양만', '파형의 높이까지 지움'], e: ['쉬운 문제로 연습', '볼 것은 다 봄'] };
+{ const V = DATA.parts.auroc, Q = DATA.parts, px = v => (v - .6) / .35 * 100;
+  $('#abl').innerHTML = Object.entries(VAR).map(([k, [a, b]]) => `<div class="row" style="--q:var(--c)"><span>${a}<small>${b}</small></span><div class="track"><em style="left:${px(V.a[0])}%"></em><u style="left:${px(V[k][1])}%;width:${px(V[k][2]) - px(V[k][1])}%"></u><i style="left:${px(V[k][0])}%"></i></div><b>${V[k][0].toFixed(2)}</b></div>`).join('') + '<div class="ax"><span></span><div><span>0.6</span><span>0.95</span></div></div>';
+  $('#ablsay').innerHTML = `파형을 가리고 추세만 보여 준 신경망이 ${V.t[0].toFixed(2)}로, 다 본 신경망 ${V.c[0].toFixed(2)}에 뒤지지 않습니다. 적어도 이 크기의 신경망과 자료에서는 파형에서 더 얻은 것이 보이지 않습니다.<br><br>쉬운 문제로만 연습한 신경망은 쉬운 시험에서 ${Q.easy.e[0].toFixed(2)}로 가장 높습니다(다 배운 신경망은 ${Q.easy.c[0].toFixed(2)}). 하지만 모든 순간에 내보내면 저혈압이 올 확률을 평균 ${Math.round(Q.said.e * 100)}%라고 말합니다. 실제로는 ${Math.round(Q.real * 100)}%였고, 다 배운 신경망은 ${Math.round(Q.said.c * 100)}%라고 말했습니다.`; }
+
+/* 처음 보는 환자에게 확인 */
+{ const C = DATA.check, f = v => v.map(x => x.toFixed(3)), cell = v => { const [a, b, c] = f(v); return `${a} (${b}~${c})`; };
+  const Q = [['부풀림', '쉬운 채점은 지금 혈압만 본 점수를 부풀린다'], ['신경망', '신경망은 지금 혈압만 볼 때보다 낫다'], ['너머', '같은 혈압끼리도 동전 던지기(0.5)보다 낫다'], ['파형', '파형은 거의 더하지 않는다 (다 봄 - 추세만)'], ['추세', '이득은 추세를 굽혀 읽은 데서 온다 (추세 신경망 - 추세 회귀)'], ['쉬운연습', '쉬운 문제로 연습하면 쉬운 시험에서만 앞선다']];
+  $('#chk').innerHTML = '<thead><tr><th>확인한 말</th><th>새 환자</th><th>조건</th><th>처음 146명</th></tr></thead><tbody>' + Q.map(([k, t]) => { const v = C.v[k] ? C.v[k].map(cell) : [0, 1].map(i => '쉬운 ' + cell(C.v[k + 'B'][i]) + '<br>모두 ' + cell(C.v[k + 'D'][i])); return `<tr><th scope="row">${t}</th><td>${v[1]}</td><td>${C.met[k] ? '채움' : '못 채움'}</td><td>${v[0]}</td></tr>`; }).join('') + '</tbody>'; $('#np').textContent = DATA.patients; }
+
 radios($('#kinds'), DATA.cases.map((c, i) => [i, KINDS[c.type]]), () => ci, v => { stop(); ci = +v; T = 89; drawReplay(); });
 radios($('#sets'), Object.entries(SETS).map(([k, v]) => [k, v[0]]), () => S, v => { S = v; drawExam(); });
 radios($('#hor'), Object.keys(DATA.h).map(h => [h, `${h}분 앞`]), () => H, v => { H = v; drawExam(); });

@@ -1,0 +1,90 @@
+'use strict';
+const $ = q => document.querySelector(q), NS = 'http://www.w3.org/2000/svg';
+const MODELS = { a: '지금 혈압만', b: '지금 혈압 + 추세', c: '파형 신경망' };
+const KINDS = { gradual: '천천히 떨어진 수술', sudden: '갑자기 떨어진 수술', hover: '낮은 채로 버틴 수술' };
+const SETS = {
+  A: ['쉬운 문제 + 이미 저혈압', '오지 않은 쪽은 혈압이 내내 75를 넘은 순간만 넣고, 온 쪽에는 이미 저혈압인 순간까지 넣습니다. 65 아래와 75 위를 가르기만 하면 되는 가장 쉬운 시험입니다.'],
+  B: ['쉬운 문제만', '이미 저혈압인 순간은 뺐습니다. 오지 않은 쪽은 여전히 75를 넘은 순간뿐이라, 65~75의 헷갈리는 순간이 빠져 있습니다.'],
+  C: ['모든 순간 + 이미 저혈압', '65~75에서 버틴 순간을 되돌려 넣었습니다. 다만 이미 저혈압인 순간이 들어 있어, 지금을 읽는 것도 예측으로 칩니다.'],
+  D: ['모든 순간', '아직 저혈압이 아닌 모든 순간입니다. 수술실에서 실제로 마주할 시험에 가장 가깝습니다.'],
+  E: ['지금 혈압이 같은 순간끼리', '지금 혈압이 1 mmHg 칸까지 같은 순간끼리만 견줍니다. 지금 혈압을 커닝할 수 없으니 남은 점수가 앞날을 읽은 몫입니다.']
+};
+const el = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; return e; };
+const pct = x => x < .01 ? '<1%' : Math.round(x * 100) + '%', f2 = x => x.toFixed(2);
+function radios(box, items, get, set) {
+  box.replaceChildren(...items.map(([v, t]) => { const b = document.createElement('button'); b.textContent = t; b.dataset.v = v; b.setAttribute('role', 'radio'); b.onclick = () => { set(v); mark(); }; return b; }));
+  const mark = () => [...box.children].forEach(b => { const on = b.dataset.v === String(get()); b.setAttribute('aria-checked', on); b.tabIndex = on ? 0 : -1; });
+  box.onkeydown = e => { const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return; e.preventDefault(); const n = box.children.length, i = ([...box.children].indexOf(document.activeElement) + d + n) % n; box.children[i].click(); box.children[i].focus(); };
+  mark();
+}
+
+/* 수술 다시 보기 */
+const L = 240, AHEAD = 30; let ci = 0, T = 89, timer = null;
+const X = (i, w) => 34 + (w - 44) * i / L;
+function drawReplay() {
+  const C = DATA.cases[ci], w = $('#bp').clientWidth, H = w < 600 ? 230 : 300, h2 = 150;
+  // 혈압
+  const lo = 40, hi = 130, Y = v => 10 + (H - 34) * (1 - (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)), s = el('svg', { viewBox: `0 0 ${w} ${H}`, height: H, role: 'img', 'aria-label': '평균 혈압 곡선' });
+  s.append(el('rect', { x: X(0, w), y: Y(65), width: w - 44, height: Y(lo) - Y(65), fill: '#c2391f', 'fill-opacity': .09 }));
+  for (const v of [65, 80, 100, 120]) s.append(el('line', { x1: X(0, w), x2: X(L, w), y1: Y(v), y2: Y(v), stroke: v === 65 ? '#c2391f' : '#b3cbc2', 'stroke-width': 1 }), el('text', { x: 26, y: Y(v) + 5, 'text-anchor': 'end' }, v));
+  s.append(el('text', { x: X(L, w) - 4, y: Y(lo) - 7, 'text-anchor': 'end' }, '65 미만 = 저혈압'));
+  s.append(el('rect', { x: X(T + 1, w), y: 6, width: Math.max(0, X(Math.min(L, T + 1 + AHEAD), w) - X(T + 1, w)), height: H - 30, fill: '#10332c', 'fill-opacity': .07 }));
+  if (T + AHEAD < L) s.append(el('text', { x: X(T + 1 + AHEAD / 2, w), y: 24, 'text-anchor': 'middle' }, w < 600 ? '5분' : '앞으로 5분'));
+  let d = '', pen = false; for (let i = 0; i <= T; i++) { const v = C.map[i]; if (v == null) { pen = false; continue; } d += (pen ? 'L' : 'M') + X(i + 1, w).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; }
+  for (let i = 0; i <= T; i++) if (C.ev[i] && C.map[i] != null) s.append(el('rect', { x: X(i, w), y: Y(65), width: (w - 44) / L + .3, height: Math.max(0, Y(C.map[i]) - Y(65)), fill: '#c2391f' }));
+  s.append(el('path', { d, fill: 'none', stroke: '#10332c', 'stroke-width': 2.5, 'stroke-linejoin': 'round' }));
+  const v = C.map[T]; if (v != null) s.append(el('circle', { cx: X(T + 1, w), cy: Y(v), r: 5, fill: '#10332c', stroke: '#e3eee9', 'stroke-width': 2 }));
+  $('#bp').replaceChildren(s);
+  // 확률. 실제 결과 띠는 5분이 지나 답을 알게 된 순간까지만 칠한다
+  const q = el('svg', { viewBox: `0 0 ${w} ${h2}`, height: h2, role: 'img', 'aria-label': '세 모델의 5분 안 저혈압 확률' }), Z = p => 22 + 88 * (1 - p);
+  q.append(el('text', { x: X(0, w), y: 12 }, '5분 안에 저혈압이 올 확률'));
+  for (const p of [0, .5, 1]) q.append(el('line', { x1: X(0, w), x2: X(L, w), y1: Z(p), y2: Z(p), stroke: '#b3cbc2' }), el('text', { x: 28, y: Z(p) + 5, 'text-anchor': 'end' }, p * 100));
+  const n = C.k.filter(k => k <= T).length;
+  'abc'.split('').forEach((m, j) => { let e = ''; for (let i = 0; i < n; i++) e += (i && C.k[i] - C.k[i - 1] < 7 ? 'L' : 'M') + X(C.k[i] + 1, w).toFixed(1) + ' ' + Z(C.p[j][i]).toFixed(1); q.append(el('path', { d: e, fill: 'none', stroke: `var(--${m})`, 'stroke-width': 2, 'stroke-linejoin': 'round' })); });
+  q.append(el('rect', { x: X(0, w), y: 118, width: w - 44, height: 8, fill: '#b3cbc2', 'fill-opacity': .5 }));
+  for (let i = 0; i < n; i++) if (C.k[i] + AHEAD <= T && C.y[i] === 1) q.append(el('rect', { x: X(C.k[i] + 1, w), y: 118, width: (w - 44) / L * 3 + .4, height: 8, fill: '#c2391f' }));
+  q.append(el('text', { x: X(0, w), y: 144 }, w < 600 ? '붉은 띠: 실제로 5분 안에 저혈압이 온 때' : '붉은 띠: 실제로 5분 안에 저혈압이 온 때 (5분이 지나야 칠해집니다)')); $('#prob').replaceChildren(q);
+  // 숫자
+  const nv = $('#nowv'); nv.textContent = v == null ? '–' : Math.round(v); nv.className = v != null && v < 65 ? 'low' : '';
+  $('#read').replaceChildren(...'abc'.split('').map((m, j) => { const li = document.createElement('li'); li.style.setProperty('--q', `var(--${m})`); li.innerHTML = `<i class="dot"></i><span>${MODELS[m]}</span><b></b>`; li.lastChild.textContent = n ? pct(C.p[j][n - 1]) : '–'; return li; }));
+  const next = C.ev.slice(T + 1, T + 1 + AHEAD).indexOf(1);
+  $('#verdict').textContent = C.ev[T] ? '지금 이미 저혈압입니다. 이때의 높은 확률은 예측이 아니라 현재를 읽은 것입니다.' : T < L - 1 ? (timer ? '' : '재생하면 다음 5분이 이어집니다.') : C.type === 'hover' ? '40분 동안 저혈압은 오지 않았습니다. 이런 수술은 쉬운 시험에서는 거의 다 빠집니다.' : '여기까지가 실제로 일어난 일입니다.';
+  $('#t').value = T; $('#clock').textContent = `${Math.floor((T + 1) / 6)}분`; $('#t').setAttribute('aria-valuetext', $('#clock').textContent); $('#play').textContent = timer ? '멈춤' : T >= L - 1 ? '처음부터' : '재생';
+}
+const stop = () => { clearInterval(timer); timer = null; };
+$('#t').min = 0; $('#t').max = L - 1; $('#t').oninput = e => { stop(); T = +e.target.value; drawReplay(); };
+$('#play').onclick = () => { if (timer) stop(); else { if (T >= L - 1) T = 0; timer = setInterval(() => { if (++T >= L - 1) stop(); drawReplay(); }, 90); } drawReplay(); };
+const seek = e => { const r = $('#bp').getBoundingClientRect(); stop(); T = Math.max(0, Math.min(L - 1, Math.round((e.clientX - r.left - 34) / (r.width - 44) * L) - 1)); drawReplay(); };
+$('#bp').onpointerdown = e => { $('#bp').setPointerCapture(e.pointerId); seek(e); }; $('#bp').onpointermove = e => { if (e.buttons) seek(e); };
+
+/* 시험 */
+let S = 'A', H = '5';
+function drawExam() {
+  const D = DATA.h[H], real = S === 'E' ? 'D' : S, R = D.sets[real], key = S === 'E' ? 'same' : 'auroc';
+  $('#what').textContent = SETS[S][1]; $('#sh').textContent = `AUROC · ${H}분 안 저혈압`;
+  if (!$('#score').children.length) $('#score').innerHTML = 'abc'.split('').map(m => `<div class="row" style="--q:var(--${m})" data-m="${m}"><span><i class="dot"></i>${MODELS[m]}</span><div class="track"><u></u><i></i></div><b></b></div>`).join('') + '<div class="ax"><span></span><div><span>0.5</span><span>0.75</span><span>1</span></div></div>';
+  const px = v => Math.max(0, Math.min(100, (v - .45) / .55 * 100));
+  document.querySelectorAll('#score .row').forEach(r => { const [v, a, b] = R.models[r.dataset.m][key]; r.querySelector('.track i').style.left = px(v) + '%'; const u = r.querySelector('u'); u.style.left = px(a) + '%'; u.style.width = px(b) - px(a) + '%'; r.querySelector('b').textContent = f2(v); });
+  drawHist(D.hist, S);
+  $('#tab').innerHTML = `<thead><tr><th>모델</th><th>AUROC (95% 구간)</th><th>AUPRC</th><th>저혈압의 80%를 잡을 때<br>1시간당 헛경보</th><th>그때 경보가<br>맞은 비율</th></tr></thead><tbody>` + 'abc'.split('').map(m => { const x = R.models[m], q = x[key]; return `<tr><th scope="row">${MODELS[m]}</th><td>${f2(q[0])} (${f2(q[1])}~${f2(q[2])})</td>` + (S === 'E' ? '<td>–</td><td>–</td><td>–</td>' : `<td>${f2(x.auprc[0])}</td><td>${x.fa[0].toFixed(1)}회</td><td>${Math.round(x.ppv * 100)}%</td>`) + '</tr>'; }).join('') + `</tbody>`;
+  $('#base').textContent = `채점한 순간 ${R.n.toLocaleString()}개 가운데 저혈압이 온 순간은 ${(R.pos * 100).toFixed(1)}%입니다. 찍었을 때의 AUPRC도 이 비율과 같습니다.`;
+}
+function drawHist(h, set) {
+  const w = $('#hist').clientWidth, Hh = 230, [e0, st, n] = DATA.edge, x = i => 4 + (w - 8) * i / n, mid = 112, s = el('svg', { viewBox: `0 0 ${w} ${Hh}`, height: Hh, role: 'img', 'aria-label': '지금 혈압의 분포. 위는 저혈압이 온 순간, 아래는 오지 않은 순간' });
+  const now = set === 'A' || set === 'C', gray = set !== 'A' && set !== 'B', up = h.pos.map((v, i) => [v, h.posNow[i]]), dn = h.easy.map((v, i) => [v, h.gray[i], h.grayNow[i]]), mu = Math.max(...up.map(a => a[0] + a[1])), md = Math.max(...dn.map(a => a[0] + a[1] + a[2])), bw = (w - 8) / n - 1.5;
+  const bar = (i, y, hh, on, c) => { if (hh > .3) s.append(el('rect', { x: x(i) + .75, y, width: bw, height: hh, rx: Math.min(2, hh / 2), fill: c, 'fill-opacity': on ? 1 : 0, stroke: on ? 'none' : '#7f9f96', 'stroke-dasharray': '2 2' })); };
+  for (let i = 0; i < n; i++) {
+    const a = up[i].map(v => v / mu * 96), b = dn[i].map(v => v / md * 96);
+    bar(i, mid - a[0], a[0], 1, '#c2391f'); bar(i, mid - a[0] - a[1], a[1], now, '#c2391f'); bar(i, mid + 2, b[0], 1, '#5f8b80'); bar(i, mid + 2 + b[0], b[1], gray, '#5f8b80'); bar(i, mid + 2 + b[0] + b[1], b[2], now, '#5f8b80');
+  }
+  for (const v of [65, 75]) s.append(el('line', { x1: x((v - e0) / st), x2: x((v - e0) / st), y1: 6, y2: Hh - 18, stroke: '#10332c', 'stroke-width': 1 }));
+  for (const v of [50, 65, 75, 100, 120]) s.append(el('text', { x: x((v - e0) / st), y: Hh - 3, 'text-anchor': 'middle' }, v));
+  $('#hist').replaceChildren(s);
+  s.onpointermove = e => { const i = Math.floor((e.clientX - s.getBoundingClientRect().left - 4) / (w - 8) * n), t = $('#tip'); if (i < 0 || i >= n) return t.hidden = true; const sum = (a, on) => a.reduce((q, v, j) => q + (on[j] ? v : 0), 0); t.innerHTML = `지금 혈압 ${e0 + i * st}~${e0 + i * st + st}<br>온 순간 ${sum(up[i], [1, now]).toLocaleString()}개<br>오지 않은 순간 ${sum(dn[i], [1, gray, now]).toLocaleString()}개`; t.hidden = false; t.style.left = Math.min(innerWidth - 220, e.clientX + 14) + 'px'; t.style.top = e.clientY + 14 + 'px'; };
+  s.onpointerleave = () => $('#tip').hidden = true;
+}
+radios($('#kinds'), DATA.cases.map((c, i) => [i, KINDS[c.type]]), () => ci, v => { stop(); ci = +v; T = 89; drawReplay(); });
+radios($('#sets'), Object.entries(SETS).map(([k, v]) => [k, v[0]]), () => S, v => { S = v; drawExam(); });
+radios($('#hor'), Object.keys(DATA.h).map(h => [h, `${h}분 앞`]), () => H, v => { H = v; drawExam(); });
+const all = () => { drawReplay(); drawExam(); }; all(); let rw = innerWidth; addEventListener('resize', () => { if (innerWidth !== rw) { rw = innerWidth; all(); } });
+window.__bp = { get T() { return T; }, get S() { return S; }, get playing() { return !!timer; } };
